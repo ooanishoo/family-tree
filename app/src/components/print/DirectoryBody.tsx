@@ -1,9 +1,11 @@
 // src/components/print/DirectoryBody.tsx
 //
 // The wall poster: the oldest generations as a small tree, below it everyone
-// in the excerpt as a directory in columns, by generation and family, with
-// dates, places, job and home. The font size is chosen so the directory just
-// fills the sheet; the parent learns it to show how readable the print is.
+// in the excerpt as a directory in columns, by generation and family. Three
+// levels of detail: life years only; dates and birthplace; everything with job
+// and home. The font size is chosen so the directory just fills the sheet; the
+// parent learns it to show how readable the print is. Made to be read by older
+// eyes: dark text, no small italics, details nearly as large as the names.
 
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import type { Person, Tree, TreeIndex } from '@/family/model'
@@ -23,6 +25,12 @@ const TREE_SHARE = 0.3
 const GAP_EM = 2.4
 /** Printing can set text a hair wider than the screen: leave some room */
 const SAFETY = 0.97
+/** Darker gold for text: the accent itself is too pale for small type */
+const ACCENT_TEXT = 'rgb(var(--accent-deep))'
+
+export type Detail = 'years' | 'dates' | 'all'
+/** Narrowest column per level of detail, so a line of details rarely wraps */
+const MIN_COLUMN_EM: Record<Detail, number> = { years: 12, dates: 15, all: 16 }
 
 export function DirectoryBody({
   widthMm,
@@ -34,7 +42,7 @@ export function DirectoryBody({
   overview,
   overviewTree,
   highlight,
-  compact,
+  detail,
   onFit,
 }: {
   widthMm: number
@@ -48,7 +56,7 @@ export function DirectoryBody({
   overview: TreeLayout | null
   overviewTree: Tree
   highlight: Set<string> | null
-  compact: boolean
+  detail: Detail
   /** Font size in mm, or null if the directory does not fit even in small print */
   onFit: (fontMm: number | null) => void
 }) {
@@ -77,7 +85,7 @@ export function DirectoryBody({
     // Largest font that fits with this many columns, each wide enough for a line of details
     const largest = (count: number): number | null => {
       el.style.columnCount = String(count)
-      const minEm = compact ? 12 : 16
+      const minEm = MIN_COLUMN_EM[detail]
       let hi = Math.min(4 + 2 * (k - 1), widthMm / (count * minEm + (count - 1) * GAP_EM))
       let lo = 1.2
       if (hi < lo || !fits(lo)) return null
@@ -112,7 +120,7 @@ export function DirectoryBody({
     return () => {
       cancelled = true
     }
-  }, [layout, directory, compact, widthMm, heightMm, treeMm, k])
+  }, [layout, directory, detail, widthMm, heightMm, treeMm, k])
 
   const name = (id: string | null) => (id ? (index.byId.get(id)?.name ?? '') : '')
   const parentsLabel = (parents: string[]) => {
@@ -143,16 +151,17 @@ export function DirectoryBody({
           columnGap: `${GAP_EM}em`,
           columnRule: `${0.15 * k}mm solid rgb(var(--accent) / 0.45)`,
           columnFill: 'balance',
-          lineHeight: 1.28,
+          lineHeight: 1.32,
         }}
       >
         {directory.map((generation, g) => (
           <section key={g}>
             <h3
-              className="flex items-center font-display text-accent"
+              className="flex items-center font-display"
               style={{
                 fontSize: '1.3em',
                 gap: '0.5em',
+                color: ACCENT_TEXT,
                 margin: g ? '0.7em 0 0.35em' : '0 0 0.35em',
                 breakAfter: 'avoid',
               }}
@@ -165,14 +174,14 @@ export function DirectoryBody({
               <div key={family.entries[0].id}>
                 {family.parents.length > 0 && (
                   <p
-                    className="italic text-accent"
-                    style={{ fontSize: '0.88em', margin: '0.45em 0 0.2em', breakAfter: 'avoid' }}
+                    className="font-semibold"
+                    style={{ fontSize: '0.92em', margin: '0.5em 0 0.2em', color: ACCENT_TEXT, breakAfter: 'avoid' }}
                   >
                     {t.print.childrenOf(parentsLabel(family.parents))}
                   </p>
                 )}
                 {family.entries.map((e) => (
-                  <Entry key={e.id} entry={e} index={index} compact={compact} />
+                  <Entry key={e.id} entry={e} index={index} detail={detail} />
                 ))}
               </div>
             ))}
@@ -183,14 +192,15 @@ export function DirectoryBody({
   )
 }
 
-function Entry({ entry, index, compact }: { entry: DirectoryEntry; index: TreeIndex; compact: boolean }) {
+function Entry({ entry, index, detail }: { entry: DirectoryEntry; index: TreeIndex; detail: Detail }) {
+  const compact = detail === 'years'
   const person = index.byId.get(entry.id)
   const spouse = entry.spouse ? index.byId.get(entry.spouse) : undefined
   if (!person) return null
   return (
     <div style={{ breakInside: 'avoid', paddingBottom: compact ? '0.25em' : '0.45em' }}>
       <NameLine person={person} compact={compact} />
-      {!compact && <Details person={person} />}
+      {!compact && <Details person={person} detail={detail} />}
       {spouse && (
         <div className="flex">
           <span className="shrink-0" style={{ width: '1.5em', paddingTop: '0.1em' }}>
@@ -198,7 +208,7 @@ function Entry({ entry, index, compact }: { entry: DirectoryEntry; index: TreeIn
           </span>
           <div className="min-w-0">
             <NameLine person={spouse} compact={compact || entry.spouseListed} />
-            {!compact && !entry.spouseListed && <Details person={spouse} />}
+            {!compact && !entry.spouseListed && <Details person={spouse} detail={detail} />}
           </div>
         </div>
       )}
@@ -216,7 +226,7 @@ function NameLine({ person, compact }: { person: Person; compact: boolean }) {
     <div>
       <span className="font-semibold">{given || surname}</span>
       {given && surname && <span className="tracking-[0.04em] [font-variant-caps:all-small-caps]"> {surname}</span>}
-      {maiden && <span className="italic text-ink-muted"> {t.print.maiden(maiden)}</span>}
+      {maiden && <span className="text-ink-muted"> {t.print.maiden(maiden)}</span>}
       {country && (
         <span className="inline-block align-middle" style={{ marginLeft: '0.35em', fontSize: '0.75em' }}>
           <CountryFlag country={country} className="!h-[0.75em] !w-[1em]" />
@@ -232,7 +242,7 @@ function NameLine({ person, compact }: { person: Person; compact: boolean }) {
   )
 }
 
-function Details({ person }: { person: Person }) {
+function Details({ person, detail }: { person: Person; detail: Detail }) {
   const { t, locale } = useI18n()
   const p = person.profile ?? {}
   const birth = [
@@ -243,12 +253,15 @@ function Details({ person }: { person: Person }) {
     .join(' ')
   const death = p.deathDate ? `† ${formatDate(p.deathDate, locale)}` : isDeceased(person) ? '†' : ''
   const life = [birth, death].filter(Boolean).join(', ')
-  const more = [p.job?.trim(), p.city?.trim() && t.print.residence(p.city.trim())].filter(Boolean).join(', ')
+  const more =
+    detail === 'all'
+      ? [p.job?.trim(), p.city?.trim() && t.print.residence(p.city.trim())].filter(Boolean).join(', ')
+      : ''
   if (!life && !more) return null
   return (
-    <div className="text-ink-muted" style={{ fontSize: '0.86em', paddingLeft: '0.9em' }}>
+    <div className="text-ink-muted" style={{ fontSize: '0.92em', paddingLeft: '0.9em' }}>
       {life && <div>{life}</div>}
-      {more && <div className="italic">{more}</div>}
+      {more && <div>{more}</div>}
     </div>
   )
 }

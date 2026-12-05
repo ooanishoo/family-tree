@@ -8,7 +8,7 @@
 // dialog, which keeps everything crisp (vectors, real fonts).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Printer, RotateCcw } from 'lucide-react'
+import { ArrowLeft, Download, ImageDown, Printer, RotateCcw, Share2 } from 'lucide-react'
 import { lineageOf, lineageView, lineDepth, subTree, type Tree } from '@/family/model'
 import { CARD_SLOT, topGenerations } from '@/family/directory'
 import { findConnection } from '@/family/kinship'
@@ -24,8 +24,10 @@ import { Flourish } from '@/components/ui/Flourish'
 import { INTL_TAG } from '@/i18n/locales'
 import { useI18n } from '@/i18n/I18nProvider'
 import { TreeDrawing } from './TreeDrawing'
-import { DirectoryBody } from './DirectoryBody'
+import { DirectoryBody, type Detail } from './DirectoryBody'
 import { Rings } from './Rings'
+import { QrCode } from './QrCode'
+import { downloadBlob, imageFileName, renderSheetImage, type SheetImage } from './sheetImage'
 
 type Content = 'line' | 'relation' | 'all'
 type Style = 'tree' | 'directory'
@@ -49,21 +51,23 @@ const PX_PER_MM = 96 / 25.4
 const NAME_PX = 16.5
 /** From this size on the print counts as easy to read */
 const READABLE_PT = 6.5
-/** From this size on the directory counts as easy to read */
-const READABLE_TEXT_PT = 9
+/** From this size on the directory counts as easy to read, also for older eyes */
+const READABLE_TEXT_PT = 11
 const PT_PER_MM = 72 / 25.4
 const EMPTY_TREE: Tree = { version: 3, rootId: '', members: {} }
 
 /** Sheet dimensions in mm; everything scales with the paper. The header grows
  * with the number of subtitle lines so they never run into the tree. */
-function sheetGeometry(paper: Paper, orientation: Orientation, lines = 1) {
+function sheetGeometry(paper: Paper, orientation: Orientation, lines = 1, qr = false) {
   const [short, long] = PAPER[paper]
   const [w, h] = orientation === 'portrait' ? [short, long] : [long, short]
   const k = short / 210
   const margin = 9 * k
   const pad = 5 * k
   const header = (21 + 4.2 * lines) * k
-  const footer = 6 * k
+  // A QR code needs room to scan from arm's length: about 2 cm on the poster
+  const qrSize = Math.max(18, 13 * k)
+  const footer = qr ? qrSize + 1.5 * k : 6 * k
   return {
     w,
     h,
@@ -72,6 +76,7 @@ function sheetGeometry(paper: Paper, orientation: Orientation, lines = 1) {
     pad,
     header,
     footer,
+    qrSize,
     treeW: w - 2 * (margin + pad),
     treeH: h - 2 * (margin + pad) - header - footer,
   }
@@ -111,7 +116,7 @@ export function ExportSheet() {
 }
 
 function ExportDialog() {
-  const { tree, index, familyName } = useFamily()
+  const { tree, index, familyName, treeId } = useFamily()
   const { setExportOpen, lineId, meId, relation, lineScope } = useView()
   const { t, locale } = useI18n()
   const close = () => setExportOpen(false)
@@ -124,10 +129,18 @@ function ExportDialog() {
   const [orientationChoice, setOrientationChoice] = useState<Orientation | null>(null)
   const [paperChoice, setPaperChoice] = useState<Paper | null>(null)
   const [style, setStyle] = useState<Style>('tree')
-  const [compact, setCompact] = useState(false)
+  const [detail, setDetail] = useState<Detail>('dates')
   const [withTree, setWithTree] = useState(true)
+  const [withQr, setWithQr] = useState(false)
+  // The tree's own address: stays valid as long as the app runs under this domain
+  const treeUrl = typeof window === 'undefined' ? '' : `${window.location.origin}/tree/${treeId}`
   /** Directory font in mm; null: does not fit; undefined: not measured yet */
   const [textMm, setTextMm] = useState<number | null | undefined>(undefined)
+  // JPG for photo services
+  const sheetRef = useRef<HTMLElement>(null)
+  const [imaging, setImaging] = useState(false)
+  const [image, setImage] = useState<(SheetImage & { name: string }) | null>(null)
+  const [imageFailed, setImageFailed] = useState(false)
 
   // What gets printed: the excerpt, highlighted people, the person at the centre
   const view = useMemo(() => {
@@ -169,7 +182,7 @@ function ExportDialog() {
   const paper = paperChoice ?? (directory ? 'P40x50' : layout ? bestPaper(layout, lines) : 'A4')
   const orientation =
     orientationChoice ?? (directory ? 'portrait' : layout ? bestOrientation(layout, paper, lines) : 'landscape')
-  const geo = sheetGeometry(paper, orientation, lines)
+  const geo = sheetGeometry(paper, orientation, lines, withQr)
   const scale = layout ? treeScale(layout, paper, orientation, lines) : 1
   const pt = namePt(scale)
 
@@ -181,6 +194,34 @@ function ExportDialog() {
   )
   const { layout: overview } = useTreeLayout(overviewTree)
   const textPt = textMm ? textMm * PT_PER_MM : 0
+
+  // A finished image belongs to the sheet as it was; any change makes it stale
+  const sheetKey = JSON.stringify([content, style, detail, withTree, withQr, paper, orientation, heading])
+  const [imageKey, setImageKey] = useState('')
+  const currentImage = image && imageKey === sheetKey ? image : null
+
+  const saveImage = async () => {
+    const el = sheetRef.current
+    if (!el) return
+    setImaging(true)
+    setImageFailed(false)
+    try {
+      const result = await renderSheetImage(el, geo.w)
+      const name = imageFileName(heading.title || familyName, PAPER_LABEL[paper])
+      setImage({ ...result, name })
+      setImageKey(sheetKey)
+      downloadBlob(result.blob, name)
+    } catch {
+      setImageFailed(true)
+    } finally {
+      setImaging(false)
+    }
+  }
+  const imageFile = currentImage ? new File([currentImage.blob], currentImage.name, { type: 'image/jpeg' }) : null
+  const canShare = !!imageFile && typeof navigator !== 'undefined' && !!navigator.canShare?.({ files: [imageFile] })
+  const shareImage = () => {
+    if (imageFile) void navigator.share({ files: [imageFile] }).catch(() => {})
+  }
 
   // Print in the chosen design, but always light: paper is white
   useEffect(() => {
@@ -253,19 +294,27 @@ function ExportDialog() {
             {directory && (
               <>
                 <Segmented
+                  dense
                   label={t.print.details}
-                  value={compact ? 'short' : 'full'}
+                  value={detail}
                   options={[
-                    { value: 'full', label: t.print.detailsFull },
-                    { value: 'short', label: t.print.detailsShort },
+                    { value: 'years', label: t.print.detailsYears },
+                    { value: 'dates', label: t.print.detailsDates },
+                    { value: 'all', label: t.print.detailsAll },
                   ]}
-                  onChange={(v) => setCompact(v === 'short')}
+                  onChange={setDetail}
                 />
                 <Toggle checked={withTree} onChange={setWithTree}>
                   {t.print.showTree}
                 </Toggle>
               </>
             )}
+            <div>
+              <Toggle checked={withQr} onChange={setWithQr}>
+                {t.print.showQr}
+              </Toggle>
+              <p className="mt-1.5 text-sm leading-snug text-ink-faint">{t.print.qrHint}</p>
+            </div>
             <div className="flex flex-col gap-3">
               <div>
                 <label htmlFor="export-title" className="field-label">
@@ -352,12 +401,57 @@ function ExportDialog() {
               </Button>
               <p className="mt-2 text-sm leading-snug text-ink-faint">{t.print.printHint}</p>
             </div>
+            <div>
+              <Button
+                className="w-full"
+                icon={<ImageDown className="h-4 w-4" />}
+                onClick={saveImage}
+                loading={imaging}
+                disabled={!layout || imaging || (directory && !textMm)}
+              >
+                {imaging ? t.print.imaging : t.print.saveImage}
+              </Button>
+              <p className="mt-2 text-sm leading-snug text-ink-faint" aria-live="polite">
+                {imageFailed
+                  ? t.print.imageFailed
+                  : currentImage
+                    ? t.print.imageReady(
+                        currentImage.width.toLocaleString(INTL_TAG[locale]),
+                        currentImage.height.toLocaleString(INTL_TAG[locale]),
+                        String(currentImage.dpi),
+                      )
+                    : t.print.imageHint}
+              </p>
+              {currentImage && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    icon={<Download className="h-4 w-4" />}
+                    onClick={() => downloadBlob(currentImage.blob, currentImage.name)}
+                  >
+                    {t.print.imageDownload}
+                  </Button>
+                  {canShare && (
+                    <Button size="sm" icon={<Share2 className="h-4 w-4" />} onClick={shareImage}>
+                      {t.print.imageShare}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </aside>
 
         {/* Preview; when printing, the sheet itself */}
         <Preview widthMm={geo.w} heightMm={geo.h}>
-          <Sheet geo={geo} heading={heading} legend={directory ? 'directory' : 'tree'} adopted={adoptedIn(layout)}>
+          <Sheet
+            sheetRef={sheetRef}
+            geo={geo}
+            qrUrl={withQr ? treeUrl : null}
+            heading={heading}
+            legend={directory ? 'directory' : 'tree'}
+            adopted={adoptedIn(layout)}
+          >
             {!layout ? (
               <p className="grid h-full place-items-center font-text italic text-ink-muted">{t.print.layingOut}</p>
             ) : directory ? (
@@ -371,7 +465,7 @@ function ExportDialog() {
                 overview={withTree ? overview : null}
                 overviewTree={overviewTree}
                 highlight={view.highlight}
-                compact={compact}
+                detail={detail}
                 onFit={setTextMm}
               />
             ) : (
@@ -472,13 +566,18 @@ const adoptedIn = (layout: TreeLayout | null) => !!layout?.connectors.some((c) =
 
 /** Paper with frame, heading and footer; the tree or the directory goes in between */
 function Sheet({
+  sheetRef,
   geo,
+  qrUrl,
   heading,
   legend,
   adopted,
   children,
 }: {
+  sheetRef: React.Ref<HTMLElement>
   geo: ReturnType<typeof sheetGeometry>
+  /** Address for the QR code in the corner; null for none */
+  qrUrl: string | null
   heading: Heading
   legend: Style
   adopted: boolean
@@ -490,6 +589,7 @@ function Sheet({
 
   return (
     <article
+      ref={sheetRef}
       className="print-sheet relative overflow-hidden bg-white text-ink shadow-lifted"
       style={
         {
@@ -575,7 +675,19 @@ function Sheet({
               </span>
             )}
           </span>
-          <span>{t.print.asOf(today)}</span>
+          {qrUrl ? (
+            <span className="flex items-end text-right" style={{ gap: '0.9em' }}>
+              <span className="leading-snug">
+                <span className="block text-ink" style={{ fontSize: '1.1em' }}>
+                  {t.print.qrCaption}
+                </span>
+                <span className="block">{t.print.asOf(today)}</span>
+              </span>
+              <QrCode text={qrUrl} sizeMm={geo.qrSize} />
+            </span>
+          ) : (
+            <span>{t.print.asOf(today)}</span>
+          )}
         </footer>
       </div>
     </article>
