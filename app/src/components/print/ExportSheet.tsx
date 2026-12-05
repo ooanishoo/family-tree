@@ -1,29 +1,34 @@
 // src/components/print/ExportSheet.tsx
 //
 // PDF export: a line, a relation or the whole family on one sheet, A4 to A1
-// or a 40 × 50 cm poster, portrait or landscape. The heading (kicker, title,
-// subtitle) can be rewritten freely. Printing or saving as PDF goes through
-// the browser's print dialog, which keeps everything crisp (vectors, real fonts).
+// or a 40 × 50 cm poster, portrait or landscape. Two styles: the tree itself,
+// or a wall poster with the oldest generations as a small tree and everyone
+// listed below with all details. The heading (kicker, title, subtitle) can be
+// rewritten freely. Printing or saving as PDF goes through the browser's print
+// dialog, which keeps everything crisp (vectors, real fonts).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Printer, RotateCcw } from 'lucide-react'
 import { lineageOf, lineageView, lineDepth, subTree, type Tree } from '@/family/model'
+import { CARD_SLOT, topGenerations } from '@/family/directory'
 import { findConnection } from '@/family/kinship'
 import { describeLineScope, splitName } from '@/family/format'
 import type { TreeLayout } from '@/family/layout/types'
 import { useFamily } from '@/components/app/FamilyProvider'
 import { useView } from '@/components/app/ViewProvider'
 import { useTreeLayout } from '@/components/tree/useTreeLayout'
-import { PersonCard } from '@/components/tree/PersonCard'
-import { Connectors } from '@/components/tree/Connectors'
 import { describeRelation } from '@/components/relation/RelationCard'
-import { Segmented } from '@/components/ui/Choice'
+import { Segmented, Toggle } from '@/components/ui/Choice'
 import { Button } from '@/components/ui/Button'
 import { Flourish } from '@/components/ui/Flourish'
 import { INTL_TAG } from '@/i18n/locales'
 import { useI18n } from '@/i18n/I18nProvider'
+import { TreeDrawing } from './TreeDrawing'
+import { DirectoryBody } from './DirectoryBody'
+import { Rings } from './Rings'
 
 type Content = 'line' | 'relation' | 'all'
+type Style = 'tree' | 'directory'
 type Orientation = 'portrait' | 'landscape'
 type Paper = 'A4' | 'A3' | 'A2' | 'A1' | 'P40x50'
 
@@ -44,6 +49,10 @@ const PX_PER_MM = 96 / 25.4
 const NAME_PX = 16.5
 /** From this size on the print counts as easy to read */
 const READABLE_PT = 6.5
+/** From this size on the directory counts as easy to read */
+const READABLE_TEXT_PT = 9
+const PT_PER_MM = 72 / 25.4
+const EMPTY_TREE: Tree = { version: 3, rootId: '', members: {} }
 
 /** Sheet dimensions in mm; everything scales with the paper. The header grows
  * with the number of subtitle lines so they never run into the tree. */
@@ -114,6 +123,11 @@ function ExportDialog() {
   const [content, setContent] = useState<Content>(pair ? 'relation' : linePerson ? 'line' : 'all')
   const [orientationChoice, setOrientationChoice] = useState<Orientation | null>(null)
   const [paperChoice, setPaperChoice] = useState<Paper | null>(null)
+  const [style, setStyle] = useState<Style>('tree')
+  const [compact, setCompact] = useState(false)
+  const [withTree, setWithTree] = useState(true)
+  /** Directory font in mm; null: does not fit; undefined: not measured yet */
+  const [textMm, setTextMm] = useState<number | null | undefined>(undefined)
 
   // What gets printed: the excerpt, highlighted people, the person at the centre
   const view = useMemo(() => {
@@ -150,11 +164,23 @@ function ExportDialog() {
   }
   const lines = heading.lines.length
 
-  const paper = paperChoice ?? (layout ? bestPaper(layout, lines) : 'A4')
-  const orientation = orientationChoice ?? (layout ? bestOrientation(layout, paper, lines) : 'landscape')
+  // The poster is made for 40 × 50 cm, portrait
+  const directory = style === 'directory'
+  const paper = paperChoice ?? (directory ? 'P40x50' : layout ? bestPaper(layout, lines) : 'A4')
+  const orientation =
+    orientationChoice ?? (directory ? 'portrait' : layout ? bestOrientation(layout, paper, lines) : 'landscape')
   const geo = sheetGeometry(paper, orientation, lines)
   const scale = layout ? treeScale(layout, paper, orientation, lines) : 1
   const pt = namePt(scale)
+
+  // Poster: the oldest generations that fit side by side with readable names
+  const perRow = Math.max(2, Math.floor((geo.treeW * PX_PER_MM) / (CARD_SLOT * 0.42 * geo.k)))
+  const overviewTree = useMemo(
+    () => (directory && withTree && layout ? subTree(view.tree, topGenerations(layout, perRow)) : EMPTY_TREE),
+    [directory, withTree, layout, view.tree, perRow],
+  )
+  const { layout: overview } = useTreeLayout(overviewTree)
+  const textPt = textMm ? textMm * PT_PER_MM : 0
 
   // Print in the chosen design, but always light: paper is white
   useEffect(() => {
@@ -186,6 +212,11 @@ function ExportDialog() {
     setPaperChoice(null)
     setOrientationChoice(null)
   }
+  const chooseStyle = (s: Style) => {
+    setStyle(s)
+    setPaperChoice(null)
+    setOrientationChoice(null)
+  }
 
   return (
     <div className="page-backdrop fixed inset-0 z-[80] flex flex-col overflow-hidden bg-canvas print:static print:block print:overflow-visible print:bg-none">
@@ -210,6 +241,31 @@ function ExportDialog() {
         <aside className="shrink-0 p-3 md:w-[380px] md:overflow-auto md:p-4 print:hidden">
           <div className="surface flex flex-col gap-4 rounded-card border border-frame/60 p-4 shadow-card">
             <Segmented dense label={t.print.content} value={content} options={options} onChange={chooseContent} />
+            <Segmented
+              label={t.print.style}
+              value={style}
+              options={[
+                { value: 'tree', label: t.print.styleTree },
+                { value: 'directory', label: t.print.styleDirectory },
+              ]}
+              onChange={chooseStyle}
+            />
+            {directory && (
+              <>
+                <Segmented
+                  label={t.print.details}
+                  value={compact ? 'short' : 'full'}
+                  options={[
+                    { value: 'full', label: t.print.detailsFull },
+                    { value: 'short', label: t.print.detailsShort },
+                  ]}
+                  onChange={(v) => setCompact(v === 'short')}
+                />
+                <Toggle checked={withTree} onChange={setWithTree}>
+                  {t.print.showTree}
+                </Toggle>
+              </>
+            )}
             <div className="flex flex-col gap-3">
               <div>
                 <label htmlFor="export-title" className="field-label">
@@ -274,10 +330,15 @@ function ExportDialog() {
             />
             {paper === 'P40x50' && <p className="-mt-2 text-sm leading-snug text-ink-muted">{t.print.posterHint}</p>}
             <p className="text-sm leading-snug text-ink-muted" aria-live="polite">
-              {layout
-                ? t.print.namePt(pt.toLocaleString(INTL_TAG[locale], { maximumFractionDigits: 1 })) +
-                  (pt < READABLE_PT ? t.print.choosebigger : t.print.readable)
-                : t.print.layingOut}
+              {!layout || (directory && textMm === undefined)
+                ? t.print.layingOut
+                : directory
+                  ? textMm === null
+                    ? t.print.tooMuch
+                    : t.print.textPt(textPt.toLocaleString(INTL_TAG[locale], { maximumFractionDigits: 1 })) +
+                      (textPt < READABLE_TEXT_PT ? t.print.textSmaller : t.print.readable)
+                  : t.print.namePt(pt.toLocaleString(INTL_TAG[locale], { maximumFractionDigits: 1 })) +
+                    (pt < READABLE_PT ? t.print.choosebigger : t.print.readable)}
             </p>
             <div>
               <Button
@@ -296,14 +357,29 @@ function ExportDialog() {
 
         {/* Preview; when printing, the sheet itself */}
         <Preview widthMm={geo.w} heightMm={geo.h}>
-          <Sheet
-            geo={geo}
-            layout={layout}
-            scale={scale}
-            tree={view.tree}
-            highlight={view.highlight}
-            heading={heading}
-          />
+          <Sheet geo={geo} heading={heading} legend={directory ? 'directory' : 'tree'} adopted={adoptedIn(layout)}>
+            {!layout ? (
+              <p className="grid h-full place-items-center font-text italic text-ink-muted">{t.print.layingOut}</p>
+            ) : directory ? (
+              <DirectoryBody
+                widthMm={geo.treeW}
+                heightMm={geo.treeH}
+                k={geo.k}
+                tree={view.tree}
+                index={index}
+                layout={layout}
+                overview={withTree ? overview : null}
+                overviewTree={overviewTree}
+                highlight={view.highlight}
+                compact={compact}
+                onFit={setTextMm}
+              />
+            ) : (
+              <div className="grid h-full place-items-center">
+                <TreeDrawing layout={layout} scale={scale} tree={view.tree} highlight={view.highlight} />
+              </div>
+            )}
+          </Sheet>
         </Preview>
       </div>
     </div>
@@ -392,25 +468,25 @@ function useHeading(
   }, [content, tree, layout, linePerson, pair, familyName, index, lineScope, t, locale])
 }
 
+const adoptedIn = (layout: TreeLayout | null) => !!layout?.connectors.some((c) => c.adopted)
+
+/** Paper with frame, heading and footer; the tree or the directory goes in between */
 function Sheet({
   geo,
-  layout,
-  scale,
-  tree,
-  highlight,
   heading,
+  legend,
+  adopted,
+  children,
 }: {
   geo: ReturnType<typeof sheetGeometry>
-  layout: TreeLayout | null
-  scale: number
-  tree: Tree
-  highlight: Set<string> | null
   heading: Heading
+  legend: Style
+  adopted: boolean
+  children: React.ReactNode
 }) {
   const { t, locale } = useI18n()
   const mm = (v: number) => `${v}mm`
   const today = new Date().toLocaleDateString(INTL_TAG[locale], { day: 'numeric', month: 'long', year: 'numeric' })
-  const adopted = layout?.connectors.some((c) => c.adopted)
 
   return (
     <article
@@ -464,53 +540,19 @@ function Sheet({
           ))}
         </header>
 
-        <div className="grid min-h-0 flex-1 place-items-center">
-          {layout ? (
-            <div style={{ width: layout.width * scale, height: layout.height * scale }}>
-              <div
-                className="relative"
-                style={{
-                  width: layout.width,
-                  height: layout.height,
-                  transform: `scale(${scale})`,
-                  transformOrigin: 'top left',
-                }}
-              >
-                <Connectors
-                  width={layout.width}
-                  height={layout.height}
-                  connectors={layout.connectors}
-                  marriages={layout.marriages}
-                  lineage={highlight}
-                  drawKey="druck"
-                  still
-                />
-                {layout.cards.map((c) => {
-                  const person = tree.members[c.id]
-                  if (!person) return null
-                  return (
-                    <PersonCard
-                      key={c.id}
-                      person={person}
-                      box={c}
-                      state={highlight?.has(c.id) ? 'line' : 'normal'}
-                      isMe={false}
-                      onSelect={noop}
-                    />
-                  )
-                })}
-              </div>
-            </div>
-          ) : (
-            <p className="font-text italic text-ink-muted">{t.print.layingOut}</p>
-          )}
-        </div>
+        <div className="min-h-0 flex-1">{children}</div>
 
         <footer
           className="flex items-end justify-between font-text text-ink-muted"
           style={{ height: mm(geo.footer), fontSize: '0.8em' }}
         >
           <span className="flex items-center" style={{ gap: '1.4em' }}>
+            {legend === 'directory' && (
+              <>
+                <span>* {t.print.born}</span>
+                <span>† {t.print.died}</span>
+              </>
+            )}
             <span className="flex items-center" style={{ gap: '0.4em' }}>
               <Rings /> {t.print.married}
             </span>
@@ -537,19 +579,5 @@ function Sheet({
         </footer>
       </div>
     </article>
-  )
-}
-
-const noop = () => {}
-
-/** ⚭ as two interlocking rings, as in the tree */
-function Rings() {
-  return (
-    <svg viewBox="0 0 16 10" style={{ width: '1.3em', height: '0.85em' }} aria-hidden>
-      <g fill="none" style={{ stroke: 'rgb(var(--ink-muted))' }} strokeWidth="1.2">
-        <circle cx="5.6" cy="5" r="3.6" />
-        <circle cx="10.4" cy="5" r="3.6" />
-      </g>
-    </svg>
   )
 }
