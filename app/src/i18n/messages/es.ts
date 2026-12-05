@@ -306,6 +306,12 @@ export const es: Messages = {
     print: 'Imprimir o guardar como PDF',
     printHint:
       'En el cuadro de impresión, elige «Guardar como PDF» como impresora. El tamaño y la orientación ya están ajustados.',
+    headingTitle: 'Título',
+    headingKicker: 'Antetítulo',
+    headingSubtitle: 'Subtítulo',
+    headingHint: 'Puedes cambiar estos textos libremente. Los campos vacíos no aparecen en la hoja.',
+    headingReset: 'Restaurar los textos originales',
+    posterHint: 'Póster de 40 × 50 cm: guárdalo como PDF e imprímelo a tamaño real (escala 100 %).',
     kicker: (family) => `Árbol genealógico ${family}`,
     pedigreeOf: (name) => `Árbol de antepasados de ${name}`,
     peopleInGenerations: (people, generations) =>

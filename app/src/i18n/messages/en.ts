@@ -304,6 +304,12 @@ export const en: Messages = {
     layingOut: 'Laying out the tree …',
     print: 'Print or save as PDF',
     printHint: 'In the print dialog, choose “Save as PDF” as the printer. Paper size and orientation are already set.',
+    headingTitle: 'Title',
+    headingKicker: 'Line above the title',
+    headingSubtitle: 'Subtitle',
+    headingHint: 'You can change these texts freely. Empty fields are left off the sheet.',
+    headingReset: 'Restore the original texts',
+    posterHint: 'Poster 40 × 50 cm: save as PDF and have it printed at actual size (100 % scale).',
     kicker: (family) => `${family} family tree`,
     pedigreeOf: (name) => `Pedigree of ${name}`,
     peopleInGenerations: (people, generations) =>

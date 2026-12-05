@@ -310,6 +310,12 @@ export const fr: Messages = {
     print: 'Imprimer ou enregistrer en PDF',
     printHint:
       'Dans la boîte de dialogue d’impression, choisis « Enregistrer au format PDF ». Le format et l’orientation sont déjà réglés.',
+    headingTitle: 'Titre',
+    headingKicker: 'Surtitre',
+    headingSubtitle: 'Sous-titre',
+    headingHint: 'Ces textes se modifient librement. Les champs vides n’apparaissent pas sur la feuille.',
+    headingReset: 'Rétablir les textes d’origine',
+    posterHint: 'Affiche 40 × 50 cm : enregistrer en PDF et faire imprimer en taille réelle (échelle 100 %).',
     kicker: (family) => `Arbre généalogique ${family}`,
     pedigreeOf: (name) => `Ascendance de ${name}`,
     peopleInGenerations: (people, generations) =>

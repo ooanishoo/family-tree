@@ -312,6 +312,12 @@ export const de = {
     print: 'Drucken oder als PDF sichern',
     printHint:
       'Im Druckdialog als Drucker „Als PDF sichern“ wählen. Papiergröße und Ausrichtung sind schon eingestellt.',
+    headingTitle: 'Titel',
+    headingKicker: 'Überzeile',
+    headingSubtitle: 'Untertitel',
+    headingHint: 'Die Texte lassen sich frei ändern. Leere Felder erscheinen nicht auf dem Blatt.',
+    headingReset: 'Ursprüngliche Texte wiederherstellen',
+    posterHint: 'Poster 40 × 50 cm: als PDF sichern und in Originalgröße (Skalierung 100 %) drucken lassen.',
     kicker: (family: string) => `Stammbaum ${family}`,
     pedigreeOf: (name: string) => `Ahnentafel von ${name}`,
     peopleInGenerations: (people: number, generations: number) =>

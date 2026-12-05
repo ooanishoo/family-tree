@@ -1,11 +1,12 @@
 // src/components/print/ExportSheet.tsx
 //
-// PDF export: a line, a relation or the whole family on one sheet, A4 to A1,
-// portrait or landscape. Printing or saving as PDF goes through the browser's
-// print dialog, which keeps everything crisp (vectors, real fonts).
+// PDF export: a line, a relation or the whole family on one sheet, A4 to A1
+// or a 40 × 50 cm poster, portrait or landscape. The heading (kicker, title,
+// subtitle) can be rewritten freely. Printing or saving as PDF goes through
+// the browser's print dialog, which keeps everything crisp (vectors, real fonts).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Printer } from 'lucide-react'
+import { ArrowLeft, Printer, RotateCcw } from 'lucide-react'
 import { lineageOf, lineageView, lineDepth, subTree, type Tree } from '@/family/model'
 import { findConnection } from '@/family/kinship'
 import { describeLineScope, splitName } from '@/family/format'
@@ -24,25 +25,35 @@ import { useI18n } from '@/i18n/I18nProvider'
 
 type Content = 'line' | 'relation' | 'all'
 type Orientation = 'portrait' | 'landscape'
-type Paper = 'A4' | 'A3' | 'A2' | 'A1'
+type Paper = 'A4' | 'A3' | 'A2' | 'A1' | 'P40x50'
 
 /** Paper sizes in mm, portrait (width, height) */
-const PAPER: Record<Paper, [number, number]> = { A4: [210, 297], A3: [297, 420], A2: [420, 594], A1: [594, 841] }
+const PAPER: Record<Paper, [number, number]> = {
+  A4: [210, 297],
+  A3: [297, 420],
+  A2: [420, 594],
+  A1: [594, 841],
+  P40x50: [400, 500],
+}
 const PAPERS = Object.keys(PAPER) as Paper[]
+/** Papers the automatic choice picks from (the poster only when chosen) */
+const ISO_PAPERS: Paper[] = ['A4', 'A3', 'A2', 'A1']
+const PAPER_LABEL: Record<Paper, string> = { A4: 'A4', A3: 'A3', A2: 'A2', A1: 'A1', P40x50: '40×50 cm' }
 const PX_PER_MM = 96 / 25.4
 /** Font size of given names on the cards (px at scale 1) */
 const NAME_PX = 16.5
 /** From this size on the print counts as easy to read */
 const READABLE_PT = 6.5
 
-/** Sheet dimensions in mm; everything scales with the paper */
-function sheetGeometry(paper: Paper, orientation: Orientation) {
+/** Sheet dimensions in mm; everything scales with the paper. The header grows
+ * with the number of subtitle lines so they never run into the tree. */
+function sheetGeometry(paper: Paper, orientation: Orientation, lines = 1) {
   const [short, long] = PAPER[paper]
   const [w, h] = orientation === 'portrait' ? [short, long] : [long, short]
   const k = short / 210
   const margin = 9 * k
   const pad = 5 * k
-  const header = 25 * k
+  const header = (21 + 4.2 * lines) * k
   const footer = 6 * k
   return {
     w,
@@ -58,20 +69,31 @@ function sheetGeometry(paper: Paper, orientation: Orientation) {
 }
 
 /** Scale at which the tree fits the sheet (tree pixels → CSS pixels) */
-function treeScale(layout: TreeLayout, paper: Paper, orientation: Orientation) {
-  const g = sheetGeometry(paper, orientation)
+function treeScale(layout: TreeLayout, paper: Paper, orientation: Orientation, lines = 1) {
+  const g = sheetGeometry(paper, orientation, lines)
   return Math.min((g.treeW * PX_PER_MM) / layout.width, (g.treeH * PX_PER_MM) / layout.height, 1.25 * g.k)
 }
 
 const namePt = (scale: number) => NAME_PX * scale * 0.75
 
-function bestOrientation(layout: TreeLayout, paper: Paper): Orientation {
-  return treeScale(layout, paper, 'landscape') >= treeScale(layout, paper, 'portrait') ? 'landscape' : 'portrait'
+function bestOrientation(layout: TreeLayout, paper: Paper, lines = 1): Orientation {
+  return treeScale(layout, paper, 'landscape', lines) >= treeScale(layout, paper, 'portrait', lines)
+    ? 'landscape'
+    : 'portrait'
 }
 
 /** Smallest paper on which names are easy to read (otherwise the largest) */
-function bestPaper(layout: TreeLayout): Paper {
-  return PAPERS.find((p) => namePt(treeScale(layout, p, bestOrientation(layout, p))) >= READABLE_PT) ?? 'A1'
+function bestPaper(layout: TreeLayout, lines = 1): Paper {
+  return (
+    ISO_PAPERS.find((p) => namePt(treeScale(layout, p, bestOrientation(layout, p, lines), lines)) >= READABLE_PT) ??
+    'A1'
+  )
+}
+
+/** Font size of the title in em: smaller for long titles so they stay on one line */
+function titleEm(title: string, widthMm: number, baseMm: number) {
+  const fits = (widthMm * 0.92) / (Math.max(title.length, 1) * 0.5 * baseMm)
+  return Math.max(1.1, Math.min(2.15, fits))
 }
 
 export function ExportSheet() {
@@ -110,12 +132,28 @@ function ExportDialog() {
     return { tree, focus: null, highlight: null }
   }, [content, tree, index, linePerson, lineScope, pair])
   const { layout } = useTreeLayout(view.tree, view.focus)
-  const heading = useHeading(content, view.tree, layout, linePerson, pair, familyName)
+  const auto = useHeading(content, view.tree, layout, linePerson, pair, familyName)
 
-  const paper = paperChoice ?? (layout ? bestPaper(layout) : 'A4')
-  const orientation = orientationChoice ?? (layout ? bestOrientation(layout, paper) : 'landscape')
-  const geo = sheetGeometry(paper, orientation)
-  const scale = layout ? treeScale(layout, paper, orientation) : 1
+  // Own texts for the heading; a field not touched follows the content
+  const [custom, setCustom] = useState<Partial<Record<HeadingField, string>>>({})
+  const setField = (field: HeadingField, value: string) => setCustom((c) => ({ ...c, [field]: value }))
+  const customized = Object.keys(custom).length > 0
+  const subtitle = custom.subtitle ?? auto.lines.join('\n')
+  const heading: Heading = {
+    ...auto,
+    kicker: (custom.kicker ?? auto.kicker).trim(),
+    title: (custom.title ?? auto.title).trim(),
+    lines: subtitle
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean),
+  }
+  const lines = heading.lines.length
+
+  const paper = paperChoice ?? (layout ? bestPaper(layout, lines) : 'A4')
+  const orientation = orientationChoice ?? (layout ? bestOrientation(layout, paper, lines) : 'landscape')
+  const geo = sheetGeometry(paper, orientation, lines)
+  const scale = layout ? treeScale(layout, paper, orientation, lines) : 1
   const pt = namePt(scale)
 
   // Print in the chosen design, but always light: paper is white
@@ -172,6 +210,52 @@ function ExportDialog() {
         <aside className="shrink-0 p-3 md:w-[380px] md:overflow-auto md:p-4 print:hidden">
           <div className="surface flex flex-col gap-4 rounded-card border border-frame/60 p-4 shadow-card">
             <Segmented dense label={t.print.content} value={content} options={options} onChange={chooseContent} />
+            <div className="flex flex-col gap-3">
+              <div>
+                <label htmlFor="export-title" className="field-label">
+                  {t.print.headingTitle}
+                </label>
+                <input
+                  id="export-title"
+                  className="field"
+                  value={custom.title ?? auto.title}
+                  onChange={(e) => setField('title', e.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="export-kicker" className="field-label">
+                  {t.print.headingKicker}
+                </label>
+                <input
+                  id="export-kicker"
+                  className="field"
+                  value={custom.kicker ?? auto.kicker}
+                  onChange={(e) => setField('kicker', e.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="export-subtitle" className="field-label">
+                  {t.print.headingSubtitle}
+                </label>
+                <textarea
+                  id="export-subtitle"
+                  className="field resize-y"
+                  rows={2}
+                  value={subtitle}
+                  onChange={(e) => setField('subtitle', e.target.value)}
+                />
+              </div>
+              <p className="text-sm leading-snug text-ink-faint">{t.print.headingHint}</p>
+              {customized && (
+                <button
+                  type="button"
+                  onClick={() => setCustom({})}
+                  className="flex items-center gap-1.5 self-start text-sm text-accent hover:underline"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> {t.print.headingReset}
+                </button>
+              )}
+            </div>
             <Segmented
               label={t.print.format}
               value={orientation}
@@ -185,9 +269,10 @@ function ExportDialog() {
               dense
               label={t.print.paper}
               value={paper}
-              options={PAPERS.map((p) => ({ value: p, label: p }))}
+              options={PAPERS.map((p) => ({ value: p, label: PAPER_LABEL[p] }))}
               onChange={setPaperChoice}
             />
+            {paper === 'P40x50' && <p className="-mt-2 text-sm leading-snug text-ink-muted">{t.print.posterHint}</p>}
             <p className="text-sm leading-snug text-ink-muted" aria-live="polite">
               {layout
                 ? t.print.namePt(pt.toLocaleString(INTL_TAG[locale], { maximumFractionDigits: 1 })) +
@@ -257,6 +342,7 @@ function Preview({ widthMm, heightMm, children }: { widthMm: number; heightMm: n
 }
 
 type Heading = { kicker: string; title: string; lines: string[]; legendLine: string | null }
+type HeadingField = 'kicker' | 'title' | 'subtitle'
 
 function useHeading(
   content: Content,
@@ -351,18 +437,28 @@ function Sheet({
         />
 
         <header className="flex flex-col items-center text-center" style={{ height: mm(geo.header) }}>
-          <p className="font-text italic text-ink-muted" style={{ fontSize: '0.95em' }}>
-            {heading.kicker}
-          </p>
-          <h2 className="font-display leading-[1.1] text-ink" style={{ fontSize: '2.15em', marginTop: '0.1em' }}>
-            {heading.title}
-          </h2>
+          {heading.kicker && (
+            <p className="max-w-full truncate font-text italic text-ink-muted" style={{ fontSize: '0.95em' }}>
+              {heading.kicker}
+            </p>
+          )}
+          {heading.title && (
+            <h2
+              className="max-w-full whitespace-nowrap font-display leading-[1.1] text-ink"
+              style={{
+                fontSize: `${titleEm(heading.title, geo.w - 2 * (geo.margin + geo.pad), 3.3 * geo.k)}em`,
+                marginTop: '0.1em',
+              }}
+            >
+              {heading.title}
+            </h2>
+          )}
           <Flourish
             className="text-accent"
             style={{ width: mm(58 * geo.k), height: mm(3.6 * geo.k), margin: '0.35em 0' }}
           />
-          {heading.lines.map((l) => (
-            <p key={l} className="max-w-[85%] font-text leading-snug text-ink-muted" style={{ fontSize: '0.9em' }}>
+          {heading.lines.map((l, i) => (
+            <p key={i} className="max-w-[85%] font-text leading-snug text-ink-muted" style={{ fontSize: '0.9em' }}>
               {l}
             </p>
           ))}
