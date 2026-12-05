@@ -4,7 +4,8 @@
 import { useMemo } from 'react'
 import qrcode from 'qrcode-generator'
 
-export function QrCode({ text, sizeMm }: { text: string; sizeMm: number }) {
+/** `size` is any CSS length: millimetres on the sheet, pixels on screen */
+export function QrCode({ text, size }: { text: string; size: string }) {
   const { d, n } = useMemo(() => {
     const qr = qrcode(0, 'M')
     qr.addData(text)
@@ -17,7 +18,7 @@ export function QrCode({ text, sizeMm }: { text: string; sizeMm: number }) {
   return (
     <svg
       viewBox={`0 0 ${n} ${n}`}
-      style={{ width: `${sizeMm}mm`, height: `${sizeMm}mm`, display: 'block' }}
+      style={{ width: size, height: size, display: 'block' }}
       shapeRendering="crispEdges"
       role="img"
       aria-label={text}

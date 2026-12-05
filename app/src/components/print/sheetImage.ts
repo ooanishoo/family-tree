@@ -7,6 +7,7 @@
 // about 230 dpi on a 40 × 50 cm poster, well above what photo services ask for.
 
 import { domToCanvas } from 'modern-screenshot'
+import type { PosterSettings } from '@/storage/posterSettings'
 
 const TARGET_DPI = 300
 const MAX_PIXELS = 16_000_000
@@ -76,4 +77,48 @@ export function downloadBlob(blob: Blob, name: string) {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/** A new token for a poster's QR code: 128 random bits, URL-safe, 22 characters */
+export function newPosterToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
+}
+
+/** A small preview for the gallery of QR posters */
+export async function thumbnail(blob: Blob, width = 480): Promise<Blob> {
+  const bitmap = await createImageBitmap(blob)
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = Math.round((bitmap.height / bitmap.width) * width)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('no canvas')
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+  if (!out) throw new Error('no preview')
+  return out
+}
+
+/** Stores a QR poster (image, preview, settings); throws if that fails */
+export async function uploadQrPoster(
+  treeId: string,
+  meta: { token: string; title: string; settings: PosterSettings; width: number; height: number },
+  image: Blob,
+  thumb: Blob,
+): Promise<void> {
+  const form = new FormData()
+  form.append('token', meta.token)
+  form.append('title', meta.title)
+  form.append('settings', JSON.stringify(meta.settings))
+  form.append('width', String(meta.width))
+  form.append('height', String(meta.height))
+  form.append('image', image, 'poster.jpg')
+  form.append('thumb', thumb, 'poster.thumb.jpg')
+  const res = await fetch(`/api/trees/${encodeURIComponent(treeId)}/posters`, { method: 'POST', body: form })
+  if (!res.ok) throw new Error(`poster upload: ${res.status}`)
 }

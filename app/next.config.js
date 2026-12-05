@@ -38,6 +38,10 @@ const nextConfig = {
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }]
   },
+  // Short address for the image behind a poster's QR code (lib/posters.ts)
+  async rewrites() {
+    return [{ source: '/p/:token', destination: '/api/poster/:token' }]
+  },
 }
 
 module.exports = nextConfig

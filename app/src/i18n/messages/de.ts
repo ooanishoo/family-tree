@@ -343,9 +343,14 @@ export const de = {
     imageDownload: 'Herunterladen',
     imageShare: 'Teilen oder sichern',
     imageFailed: 'Das Bild ließ sich nicht erstellen. Bitte noch einmal versuchen.',
-    showQr: 'QR-Code zum Online-Stammbaum',
-    qrHint: 'Unten rechts auf dem Blatt. Führt zur festen Adresse des Stammbaums; öffnen können ihn alle mit Zugang.',
-    qrCaption: 'Scannen und online weiterstöbern',
+    qrCreate: 'QR-Poster erstellen',
+    qrCreating: 'QR-Poster wird erstellt …',
+    qrHint:
+      'Speichert das Bild dauerhaft und setzt unten rechts einen QR-Code darauf. Der Code führt nur zu diesem Bild, ohne Anmeldung und ohne Zugriff auf den Stammbaum. Alle QR-Poster stehen in der Verwaltung.',
+    qrCreated: (url: string) =>
+      `QR-Poster gespeichert und als JPG geladen. „Drucken“ setzt denselben Code aufs PDF. Link: ${url}`,
+    qrFailed: 'Das QR-Poster ließ sich nicht speichern. Bitte noch einmal versuchen.',
+    qrCaption: 'Scannen und das Poster aufs Handy holen',
     kicker: (family: string) => `Stammbaum ${family}`,
     pedigreeOf: (name: string) => `Ahnentafel von ${name}`,
     peopleInGenerations: (people: number, generations: number) =>
@@ -765,6 +770,20 @@ export const de = {
     accessRow: (member: string, person: string) => `${member} bittet um Zugriff auf ${person} und Nachkommen`,
   },
   admin: {
+    postersTitle: 'QR-Poster',
+    postersHint:
+      'Exporte mit QR-Code. Der Code auf dem gedruckten Poster führt ohne Anmeldung zu genau diesem Bild, nie zum Stammbaum. Als Vorlage öffnen übernimmt die Einstellungen für einen neuen Export.',
+    postersEmpty: 'Noch keine QR-Poster. Erstellen lassen sie sich im Export eines Stammbaums.',
+    posterTreeGone: 'Stammbaum gelöscht',
+    posterMeta: (date: string, who: string) => `${date}, von ${who}`,
+    posterSize: (w: string, h: string, mb: string) => `${w} × ${h} Pixel, ${mb} MB`,
+    posterShowQr: 'QR-Code',
+    posterDownload: 'JPG laden',
+    posterOpen: 'Ansehen',
+    posterTemplate: 'Als Vorlage öffnen',
+    posterDelete: 'Löschen',
+    posterConfirmDelete: (title: string) =>
+      `„${title}“ löschen? Der QR-Code auf gedruckten Postern führt danach ins Leere.`,
     title: 'Administration',
     join: 'Beitreten',
     becomeModerator: 'Moderator werden',

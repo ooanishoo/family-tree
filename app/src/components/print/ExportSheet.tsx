@@ -8,7 +8,8 @@
 // dialog, which keeps everything crisp (vectors, real fonts).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Download, ImageDown, Printer, RotateCcw, Share2 } from 'lucide-react'
+import { flushSync } from 'react-dom'
+import { ArrowLeft, Download, ImageDown, Printer, QrCode as QrIcon, RotateCcw, Share2 } from 'lucide-react'
 import { lineageOf, lineageView, lineDepth, subTree, type Tree } from '@/family/model'
 import { CARD_SLOT, topGenerations } from '@/family/directory'
 import { findConnection } from '@/family/kinship'
@@ -27,7 +28,16 @@ import { TreeDrawing } from './TreeDrawing'
 import { DirectoryBody, type Detail } from './DirectoryBody'
 import { Rings } from './Rings'
 import { QrCode } from './QrCode'
-import { downloadBlob, imageFileName, renderSheetImage, type SheetImage } from './sheetImage'
+import {
+  downloadBlob,
+  imageFileName,
+  newPosterToken,
+  renderSheetImage,
+  thumbnail,
+  uploadQrPoster,
+  type SheetImage,
+} from './sheetImage'
+import { parsePosterSettings, type PosterSettings } from '@/storage/posterSettings'
 
 type Content = 'line' | 'relation' | 'all'
 type Style = 'tree' | 'directory'
@@ -111,36 +121,71 @@ function titleEm(title: string, widthMm: number, baseMm: number) {
 }
 
 export function ExportSheet() {
-  const { exportOpen } = useView()
-  return exportOpen ? <ExportDialog /> : null
+  const { exportOpen, setExportOpen } = useView()
+  const { treeId } = useFamily()
+  const [preset, setPreset] = useState<PosterSettings | null>(null)
+  // A template that arrives while the dialog is open starts it afresh with its settings
+  const [presetRound, setPresetRound] = useState(0)
+
+  // ?poster=<token>: a QR poster opened from the admin gallery as a template
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const token = url.searchParams.get('poster')
+    if (!token) return
+    url.searchParams.delete('poster')
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+    void fetch(`/api/trees/${treeId}/posters?token=${encodeURIComponent(token)}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? (res.json() as Promise<{ settings?: unknown }>) : null))
+      .then((data) => {
+        const settings = parsePosterSettings(data?.settings)
+        if (!settings) return
+        setPreset(settings)
+        setPresetRound((n) => n + 1)
+        setExportOpen(true)
+      })
+      .catch(() => {})
+  }, [treeId, setExportOpen])
+
+  return exportOpen ? <ExportDialog key={presetRound} preset={preset} onClose={() => setPreset(null)} /> : null
 }
 
-function ExportDialog() {
-  const { tree, index, familyName, treeId } = useFamily()
+function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onClose: () => void }) {
+  const { tree, index, familyName, treeId, canMakePosters } = useFamily()
   const { setExportOpen, lineId, meId, relation, lineScope } = useView()
   const { t, locale } = useI18n()
-  const close = () => setExportOpen(false)
+  const close = () => {
+    onClose()
+    setExportOpen(false)
+  }
 
-  const linePerson = lineId ?? meId
-  const pairFrom = relation?.from ?? null
-  const pairTo = relation?.to ?? null
+  // A template brings its own people, if they are still in the tree
+  const known = (id: string | null | undefined) => (id && index.byId.has(id) ? id : null)
+  const linePerson = known(preset?.linePerson) ?? lineId ?? meId
+  const presetPair = preset?.pair && known(preset.pair.from) && known(preset.pair.to) ? preset.pair : null
+  const pairFrom = presetPair?.from ?? relation?.from ?? null
+  const pairTo = presetPair?.to ?? relation?.to ?? null
   const pair = useMemo(() => (pairFrom && pairTo ? { from: pairFrom, to: pairTo } : null), [pairFrom, pairTo])
-  const [content, setContent] = useState<Content>(pair ? 'relation' : linePerson ? 'line' : 'all')
-  const [orientationChoice, setOrientationChoice] = useState<Orientation | null>(null)
-  const [paperChoice, setPaperChoice] = useState<Paper | null>(null)
-  const [style, setStyle] = useState<Style>('tree')
-  const [detail, setDetail] = useState<Detail>('dates')
-  const [withTree, setWithTree] = useState(true)
-  const [withQr, setWithQr] = useState(false)
-  // The tree's own address: stays valid as long as the app runs under this domain
-  const treeUrl = typeof window === 'undefined' ? '' : `${window.location.origin}/tree/${treeId}`
+  const [content, setContent] = useState<Content>(() => {
+    const wanted = preset?.content
+    if (wanted === 'all' || (wanted === 'line' && linePerson) || (wanted === 'relation' && pair)) return wanted
+    return pair ? 'relation' : linePerson ? 'line' : 'all'
+  })
+  const [orientationChoice, setOrientationChoice] = useState<Orientation | null>(preset?.orientation ?? null)
+  const [paperChoice, setPaperChoice] = useState<Paper | null>(preset?.paper ?? null)
+  const [style, setStyle] = useState<Style>(preset?.style ?? 'tree')
+  const [detail, setDetail] = useState<Detail>(preset?.detail ?? 'dates')
+  const [withTree, setWithTree] = useState(preset?.withTree ?? true)
+  // QR poster (lib/posters.ts): the image is stored and the code on it leads there, to
+  // this image only. The code stays on the sheet only as long as it is the saved one.
+  const [qrPending, setQrPending] = useState<string | null>(null)
+  const [qrPoster, setQrPoster] = useState<{ token: string; key: string } | null>(null)
   /** Directory font in mm; null: does not fit; undefined: not measured yet */
   const [textMm, setTextMm] = useState<number | null | undefined>(undefined)
   // JPG for photo services
   const sheetRef = useRef<HTMLElement>(null)
-  const [imaging, setImaging] = useState(false)
+  const [imaging, setImaging] = useState<'image' | 'poster' | null>(null)
   const [image, setImage] = useState<(SheetImage & { name: string }) | null>(null)
-  const [imageFailed, setImageFailed] = useState(false)
+  const [imageFailed, setImageFailed] = useState<'image' | 'poster' | null>(null)
 
   // What gets printed: the excerpt, highlighted people, the person at the centre
   const view = useMemo(() => {
@@ -162,7 +207,7 @@ function ExportDialog() {
   const auto = useHeading(content, view.tree, layout, linePerson, pair, familyName)
 
   // Own texts for the heading; a field not touched follows the content
-  const [custom, setCustom] = useState<Partial<Record<HeadingField, string>>>({})
+  const [custom, setCustom] = useState<Partial<Record<HeadingField, string>>>(preset?.texts ?? {})
   const setField = (field: HeadingField, value: string) => setCustom((c) => ({ ...c, [field]: value }))
   const customized = Object.keys(custom).length > 0
   const subtitle = custom.subtitle ?? auto.lines.join('\n')
@@ -182,7 +227,22 @@ function ExportDialog() {
   const paper = paperChoice ?? (directory ? 'P40x50' : layout ? bestPaper(layout, lines) : 'A4')
   const orientation =
     orientationChoice ?? (directory ? 'portrait' : layout ? bestOrientation(layout, paper, lines) : 'landscape')
-  const geo = sheetGeometry(paper, orientation, lines, withQr)
+  // What a QR poster stores to be opened again as a template
+  const settings: PosterSettings = {
+    content,
+    style,
+    detail,
+    withTree,
+    paper,
+    orientation,
+    texts: custom,
+    linePerson: content === 'line' ? linePerson : null,
+    pair: content === 'relation' ? pair : null,
+  }
+  const baseKey = JSON.stringify([settings, heading])
+  const qrToken = qrPending ?? (qrPoster?.key === baseKey ? qrPoster.token : null)
+  const posterUrl = qrToken && typeof window !== 'undefined' ? `${window.location.origin}/p/${qrToken}` : null
+  const geo = sheetGeometry(paper, orientation, lines, !!qrToken)
   const scale = layout ? treeScale(layout, paper, orientation, lines) : 1
   const pt = namePt(scale)
 
@@ -196,25 +256,53 @@ function ExportDialog() {
   const textPt = textMm ? textMm * PT_PER_MM : 0
 
   // A finished image belongs to the sheet as it was; any change makes it stale
-  const sheetKey = JSON.stringify([content, style, detail, withTree, withQr, paper, orientation, heading])
+  const sheetKey = JSON.stringify([baseKey, qrToken])
   const [imageKey, setImageKey] = useState('')
   const currentImage = image && imageKey === sheetKey ? image : null
+  const fileName = imageFileName(heading.title || familyName, PAPER_LABEL[paper])
 
   const saveImage = async () => {
     const el = sheetRef.current
     if (!el) return
-    setImaging(true)
-    setImageFailed(false)
+    setImaging('image')
+    setImageFailed(null)
     try {
       const result = await renderSheetImage(el, geo.w)
-      const name = imageFileName(heading.title || familyName, PAPER_LABEL[paper])
-      setImage({ ...result, name })
+      setImage({ ...result, name: fileName })
       setImageKey(sheetKey)
-      downloadBlob(result.blob, name)
+      downloadBlob(result.blob, fileName)
     } catch {
-      setImageFailed(true)
+      setImageFailed('image')
     } finally {
-      setImaging(false)
+      setImaging(null)
+    }
+  }
+
+  /** Puts a new QR code on the sheet, draws it and stores image and settings */
+  const createQrPoster = async () => {
+    const el = sheetRef.current
+    if (!el) return
+    const token = newPosterToken()
+    setImaging('poster')
+    setImageFailed(null)
+    // The code needs room at the bottom: let the directory fit itself again first
+    flushSync(() => setQrPending(token))
+    await nextFrame()
+    await nextFrame()
+    try {
+      const result = await renderSheetImage(el, geo.w)
+      const preview = await thumbnail(result.blob)
+      const title = heading.title || familyName
+      await uploadQrPoster(treeId, { token, title, settings, ...result }, result.blob, preview)
+      setQrPoster({ token, key: baseKey })
+      setImage({ ...result, name: fileName })
+      setImageKey(JSON.stringify([baseKey, token]))
+      downloadBlob(result.blob, fileName)
+    } catch {
+      setImageFailed('poster')
+    } finally {
+      setQrPending(null)
+      setImaging(null)
     }
   }
   const imageFile = currentImage ? new File([currentImage.blob], currentImage.name, { type: 'image/jpeg' }) : null
@@ -309,12 +397,6 @@ function ExportDialog() {
                 </Toggle>
               </>
             )}
-            <div>
-              <Toggle checked={withQr} onChange={setWithQr}>
-                {t.print.showQr}
-              </Toggle>
-              <p className="mt-1.5 text-sm leading-snug text-ink-faint">{t.print.qrHint}</p>
-            </div>
             <div className="flex flex-col gap-3">
               <div>
                 <label htmlFor="export-title" className="field-label">
@@ -395,7 +477,7 @@ function ExportDialog() {
                 className="w-full"
                 icon={<Printer className="h-4 w-4" />}
                 onClick={() => window.print()}
-                disabled={!layout}
+                disabled={!layout || !!imaging || (directory && !textMm)}
               >
                 {t.print.print}
               </Button>
@@ -406,13 +488,13 @@ function ExportDialog() {
                 className="w-full"
                 icon={<ImageDown className="h-4 w-4" />}
                 onClick={saveImage}
-                loading={imaging}
-                disabled={!layout || imaging || (directory && !textMm)}
+                loading={imaging === 'image'}
+                disabled={!layout || !!imaging || (directory && !textMm)}
               >
-                {imaging ? t.print.imaging : t.print.saveImage}
+                {imaging === 'image' ? t.print.imaging : t.print.saveImage}
               </Button>
               <p className="mt-2 text-sm leading-snug text-ink-faint" aria-live="polite">
-                {imageFailed
+                {imageFailed === 'image'
                   ? t.print.imageFailed
                   : currentImage
                     ? t.print.imageReady(
@@ -439,6 +521,26 @@ function ExportDialog() {
                 </div>
               )}
             </div>
+            {canMakePosters && (
+              <div>
+                <Button
+                  className="w-full"
+                  icon={<QrIcon className="h-4 w-4" />}
+                  onClick={createQrPoster}
+                  loading={imaging === 'poster'}
+                  disabled={!layout || !!imaging || (directory && !textMm)}
+                >
+                  {imaging === 'poster' ? t.print.qrCreating : t.print.qrCreate}
+                </Button>
+                <p className="mt-2 text-sm leading-snug text-ink-faint" aria-live="polite">
+                  {imageFailed === 'poster'
+                    ? t.print.qrFailed
+                    : qrToken && !qrPending && posterUrl
+                      ? t.print.qrCreated(posterUrl)
+                      : t.print.qrHint}
+                </p>
+              </div>
+            )}
           </div>
         </aside>
 
@@ -447,7 +549,7 @@ function ExportDialog() {
           <Sheet
             sheetRef={sheetRef}
             geo={geo}
-            qrUrl={withQr ? treeUrl : null}
+            qrUrl={posterUrl}
             heading={heading}
             legend={directory ? 'directory' : 'tree'}
             adopted={adoptedIn(layout)}
@@ -561,6 +663,9 @@ function useHeading(
     }
   }, [content, tree, layout, linePerson, pair, familyName, index, lineScope, t, locale])
 }
+
+/** Resolves after the browser has drawn the next frame */
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 
 const adoptedIn = (layout: TreeLayout | null) => !!layout?.connectors.some((c) => c.adopted)
 
@@ -683,7 +788,7 @@ function Sheet({
                 </span>
                 <span className="block">{t.print.asOf(today)}</span>
               </span>
-              <QrCode text={qrUrl} sizeMm={geo.qrSize} />
+              <QrCode text={qrUrl} size={`${geo.qrSize}mm`} />
             </span>
           ) : (
             <span>{t.print.asOf(today)}</span>

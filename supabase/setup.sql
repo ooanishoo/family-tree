@@ -1,4 +1,4 @@
--- Family tree database, version 9: everything a new installation needs.
+-- Family tree database, version 10: everything a new installation needs.
 --
 -- Run the whole file once in the Supabase SQL editor (or with psql) on a database
 -- without family tree tables. Existing installations do not use this file; they
@@ -177,12 +177,32 @@ create table public.auth_attempts (
 );
 create index auth_attempts_lookup on public.auth_attempts (kind, key_hash, created_at desc);
 
+-- QR posters: an exported sheet whose image anyone with the QR code printed on it
+-- can open at /p/<token>, without an account. It shows this one image and never the
+-- tree. A poster never changes, so a printed code always shows what was printed; it
+-- stays when its tree is deleted, until an admin deletes it.
+create table public.posters (
+  -- Secret of the link in the QR code (128 random bits). Kept in plain text: it only
+  -- shows the image, and admins need it to show the code again.
+  token text primary key check (token ~ '^[A-Za-z0-9_-]{22}$'),
+  tree_id uuid references public.trees (id) on delete set null,
+  title text not null,
+  -- Export settings (content, style, details, paper, texts), to open it as a template
+  settings jsonb not null,
+  width integer not null,
+  height integer not null,
+  bytes integer not null,
+  created_by uuid references public.users (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index posters_created on public.posters (created_at desc);
+
 -- Version of this schema; the app checks it and asks for migrations when needed
 create table public.app_meta (
   key text primary key,
   value text not null
 );
-insert into public.app_meta (key, value) values ('schema_version', '9');
+insert into public.app_meta (key, value) values ('schema_version', '10');
 
 -- ── Access ───────────────────────────────────────────────────────────────────
 
@@ -193,7 +213,7 @@ declare
   t text;
 begin
   foreach t in array array['trees', 'tree_backups', 'users', 'memberships', 'invites', 'person_claims',
-                           'access_requests', 'auth_tokens', 'auth_attempts', 'app_meta'] loop
+                           'access_requests', 'auth_tokens', 'auth_attempts', 'app_meta', 'posters'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on table public.%I from anon, authenticated', t);
   end loop;
@@ -201,8 +221,10 @@ end
 $$;
 
 -- Photos and documents. Private: the app serves them at /api/media/<tree>/<file>
--- after checking that the viewer may see the tree. Only exists on Supabase (not on
--- a plain Postgres).
+-- after checking that the viewer may see the tree. The folder posters/ holds the
+-- images of QR posters, served at /p/<token> without an account (keep it when moving
+-- the bucket, or printed codes stop working). Only exists on Supabase (not on a
+-- plain Postgres).
 do $$
 begin
   if to_regclass('storage.buckets') is not null then

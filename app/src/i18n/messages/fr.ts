@@ -342,10 +342,14 @@ export const fr: Messages = {
     imageDownload: 'Télécharger',
     imageShare: 'Partager ou enregistrer',
     imageFailed: 'L’image n’a pas pu être créée. Merci de réessayer.',
-    showQr: 'QR code vers l’arbre en ligne',
+    qrCreate: 'Créer une affiche QR',
+    qrCreating: 'Création de l’affiche QR …',
     qrHint:
-      'En bas à droite de la feuille. Mène à l’adresse fixe de l’arbre ; tous ceux qui y ont accès peuvent l’ouvrir.',
-    qrCaption: 'Scanner pour explorer en ligne',
+      'Enregistre l’image pour de bon et y place un QR code en bas à droite. Le code mène à cette image seulement, sans connexion et sans accès à l’arbre. Toutes les affiches QR sont dans l’administration.',
+    qrCreated: (url) =>
+      `Affiche QR enregistrée et téléchargée en JPG. « Imprimer » met le même code sur le PDF. Lien : ${url}`,
+    qrFailed: 'L’affiche QR n’a pas pu être enregistrée. Merci de réessayer.',
+    qrCaption: 'Scanner pour avoir cette affiche sur votre téléphone',
     kicker: (family) => `Arbre généalogique ${family}`,
     pedigreeOf: (name) => `Ascendance de ${name}`,
     peopleInGenerations: (people, generations) =>
@@ -765,6 +769,20 @@ export const fr: Messages = {
     accessRow: (member, person) => `${member} demande l’accès à ${person} et ses descendants`,
   },
   admin: {
+    postersTitle: 'Affiches QR',
+    postersHint:
+      'Exports avec QR code. Le code de l’affiche imprimée mène à cette image sans connexion, jamais à l’arbre. Ouvrir comme modèle reprend les réglages pour un nouvel export.',
+    postersEmpty: 'Pas encore d’affiche QR. On les crée dans l’export d’un arbre.',
+    posterTreeGone: 'Arbre supprimé',
+    posterMeta: (date, who) => `${date}, par ${who}`,
+    posterSize: (w, h, mb) => `${w} × ${h} pixels, ${mb} Mo`,
+    posterShowQr: 'QR code',
+    posterDownload: 'Télécharger le JPG',
+    posterOpen: 'Voir',
+    posterTemplate: 'Ouvrir comme modèle',
+    posterDelete: 'Supprimer',
+    posterConfirmDelete: (title) =>
+      `Supprimer « ${title} » ? Le QR code des affiches imprimées ne mènera plus nulle part.`,
     title: 'Administration',
     join: 'Rejoindre',
     becomeModerator: 'Devenir modérateur',

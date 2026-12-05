@@ -47,6 +47,8 @@ type FamilyCtx = {
   previewAs: string | null
   /** Moderators manage members and who gets which part of the tree */
   canManage: boolean
+  /** May turn an export into a QR poster (moderators and admins, lib/posters.ts) */
+  canMakePosters: boolean
   /** May change this person: always for editors of the whole tree, within their part otherwise */
   canEditPerson: (id: string) => boolean
   /** An editor's part ends at this person: further family lines hang on them that the member was not given */
@@ -84,6 +86,7 @@ export function FamilyProvider({
   familyName,
   canEdit: ownCanEdit,
   canManage = false,
+  canMakePosters = false,
   previewAs = null,
   children,
 }: {
@@ -91,6 +94,7 @@ export function FamilyProvider({
   familyName: string
   canEdit: boolean
   canManage?: boolean
+  canMakePosters?: boolean
   previewAs?: string | null
   children: ReactNode
 }) {
@@ -243,6 +247,7 @@ export function FamilyProvider({
             canEdit,
             previewAs,
             canManage: canManage && !previewAs,
+            canMakePosters: canMakePosters && !previewAs,
             canEditPerson,
             isLocked,
             isDetailsOnly,
@@ -263,6 +268,7 @@ export function FamilyProvider({
       canEdit,
       previewAs,
       canManage,
+      canMakePosters,
       canEditPerson,
       isLocked,
       isDetailsOnly,

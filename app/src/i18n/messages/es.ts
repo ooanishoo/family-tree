@@ -337,9 +337,14 @@ export const es: Messages = {
     imageDownload: 'Descargar',
     imageShare: 'Compartir o guardar',
     imageFailed: 'No se pudo crear la imagen. Inténtalo de nuevo.',
-    showQr: 'Código QR al árbol en línea',
-    qrHint: 'Abajo a la derecha en la hoja. Lleva a la dirección fija del árbol; lo abre quien tenga acceso.',
-    qrCaption: 'Escanea y sigue explorando en línea',
+    qrCreate: 'Crear póster con QR',
+    qrCreating: 'Creando el póster con QR …',
+    qrHint:
+      'Guarda la imagen de forma permanente y le pone un código QR abajo a la derecha. El código lleva solo a esta imagen, sin iniciar sesión y sin acceso al árbol. Todos los pósteres con QR están en la administración.',
+    qrCreated: (url) =>
+      `Póster con QR guardado y descargado como JPG. «Imprimir» pone el mismo código en el PDF. Enlace: ${url}`,
+    qrFailed: 'No se pudo guardar el póster con QR. Inténtalo de nuevo.',
+    qrCaption: 'Escanea para tener este póster en tu móvil',
     kicker: (family) => `Árbol genealógico ${family}`,
     pedigreeOf: (name) => `Árbol de antepasados de ${name}`,
     peopleInGenerations: (people, generations) =>
@@ -759,6 +764,20 @@ export const es: Messages = {
     accessRow: (member, person) => `${member} pide acceso a ${person} y sus descendientes`,
   },
   admin: {
+    postersTitle: 'Pósteres con QR',
+    postersHint:
+      'Exportaciones con código QR. El código del póster impreso lleva a esta imagen sin iniciar sesión, nunca al árbol. Abrir como plantilla toma los ajustes para una nueva exportación.',
+    postersEmpty: 'Aún no hay pósteres con QR. Se crean en la exportación de un árbol.',
+    posterTreeGone: 'Árbol eliminado',
+    posterMeta: (date, who) => `${date}, por ${who}`,
+    posterSize: (w, h, mb) => `${w} × ${h} píxeles, ${mb} MB`,
+    posterShowQr: 'Código QR',
+    posterDownload: 'Descargar JPG',
+    posterOpen: 'Ver',
+    posterTemplate: 'Abrir como plantilla',
+    posterDelete: 'Eliminar',
+    posterConfirmDelete: (title) =>
+      `¿Eliminar «${title}»? El código QR de los pósteres impresos ya no llevará a ninguna parte.`,
     title: 'Administración',
     join: 'Unirse',
     becomeModerator: 'Hacerse moderador',

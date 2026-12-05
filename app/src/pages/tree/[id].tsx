@@ -83,6 +83,7 @@ export default function TreePage({ treeId, familyName, editable, viewer, preview
         familyName={familyName}
         canEdit={editable}
         canManage={viewer.canManage}
+        canMakePosters={viewer.canManage || viewer.isAdmin}
         previewAs={previewAs?.id ?? null}
       >
         <RequestsProvider>

@@ -16,6 +16,7 @@ import { lastTree, navContext, requirePageUser } from '@/lib/pageAuth'
 import { Button } from '@/components/ui/Button'
 import { FormMessage, postJson } from '@/components/auth/AuthLayout'
 import { PageHeader } from '@/components/app/PageHeader'
+import { PostersCard } from '@/components/manage/PostersCard'
 import type { NavContext } from '@/components/app/NavMenu'
 import {
   Badge,
@@ -138,6 +139,7 @@ export default function AdminPage({ nav, treeId }: Props) {
               )}
               <TreesCard trees={data.trees} users={data.users} me={data.me} run={run} pending={pending} />
               <TrashCard trash={data.trash} date={date} run={run} pending={pending} />
+              <PostersCard />
               <UsersCard data={data} run={run} pending={pending} />
               <AdminInviteCard mail={data.mail} onCreated={load} />
               <details className="group rounded-card border border-card-rule bg-card/70">
